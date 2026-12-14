@@ -4,7 +4,8 @@
 # For more information, see the LICENSE file in the root directory of this project.
 import json
 import random
-from selenium.common import  NoAlertPresentException
+from selenium.common import (ElementClickInterceptedException, ElementNotInteractableException,
+                             NoAlertPresentException, NoSuchElementException, StaleElementReferenceException)
 import time
 import ast
 
@@ -107,6 +108,11 @@ def finish_video_question(options_txt,options,answer,question_type):
 def check_video_question(driver,API,video_title_choice):
     try:
         element=driver.find_element(By.CLASS_NAME,'tkTopic')
+        if not element.is_displayed():
+            return False
+    except (NoSuchElementException, StaleElementReferenceException):
+        return False
+    try:
         print(color.yellow('已检测到视频中有题目'), flush=True)
         question_title = element.find_element(By.CLASS_NAME, 'tkItem_title').text
         try:
@@ -126,7 +132,7 @@ def check_video_question(driver,API,video_title_choice):
                     answer = [answer]
             if not answer:
                 print(color.red(f'答题失败,无答案'), flush=True)
-                return
+                return True
             else:
                 finish_video_question(options_txt,options,answer,question_type)
                 submit.click()
@@ -163,7 +169,29 @@ def check_video_question(driver,API,video_title_choice):
         except:
             pass
     except:
-        return
+        pass
+    return True
+
+def check_continue_learning(driver):
+    buttons=driver.find_elements(By.XPATH,
+                                 "//*[not(ancestor-or-self::*[@id='videoquiz-continue' or "
+                                 "contains(concat(' ', normalize-space(@class), ' '), ' tkTopic ')])]"
+                                 "[@aria-label='继续学习' or (self::input and @value='继续学习') or "
+                                 "(normalize-space(.)='继续学习' and (self::button or self::a or "
+                                 "@role='button' or (text()[normalize-space(.)='继续学习'] and "
+                                 "not(ancestor::*[self::button or self::a or @role='button']))))]")
+    found=False
+    for button in buttons:
+        try:
+            if button.is_displayed():
+                found=True
+                if button.is_enabled():
+                    button.click()
+                    print(color.green('已点击继续学习'), flush=True)
+                    return True
+        except (ElementClickInterceptedException, ElementNotInteractableException, StaleElementReferenceException):
+            continue
+    return found
 
 def check_vido_play(driver, last_time, current_time,speed,pass_face,vido_iframe):
     global b, pause_start_time
@@ -234,7 +262,10 @@ def handle_video_error_alert(driver):
         return
 
 def check_vido_finish(driver,i,time_start,vido_iframe,lock_screen,API,video_title_choice,speed,pass_face,review):
+    global b, pause_start_time
     last_time = 0
+    b = 0
+    pause_start_time = 0
     h = 0
     # 判断是否完成任务
     while True:
@@ -265,7 +296,11 @@ def check_vido_finish(driver,i,time_start,vido_iframe,lock_screen,API,video_titl
             driver.switch_to.frame('iframe')
             driver.switch_to.frame(vido_iframe)
             check_internet(driver)
-            check_video_question(driver,API,video_title_choice)
+            if check_video_question(driver,API,video_title_choice) or check_continue_learning(driver):
+                last_time = 0
+                b = 0
+                pause_start_time = 0
+                continue
             element = driver.find_element(By.CLASS_NAME, 'vjs-current-time-display')
             current_time = element.text
             element = driver.find_element(By.CLASS_NAME, 'vjs-duration-display')
@@ -364,8 +399,6 @@ def study_page(driver,course_name,lock_screen,API,video_title_choice,pass_vido,s
             print(color.yellow('请不要将窗口最小化，这有可能导致脚本异常\n视频播放完毕会自动跳转\n正在观看视频中……'),flush=True)
             driver.switch_to.default_content()
             driver.switch_to.frame('iframe')
-            b = 0
-            pause_start_time = 0  # 添加变量记录暂停开始时间
             check_vido_finish(driver,i,time_start,vido_iframe,lock_screen,API,video_title_choice,speed,pass_face,review)
             save_record(driver, course_name, time, vido_iframe, '视频')
         driver.switch_to.default_content()
